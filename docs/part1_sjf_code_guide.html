@@ -1,0 +1,1274 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Part 1: Preemptive SJF — شرح الكود سطر بسطر</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root { --background:#f8fafc; --card:#ffffff; --content:#f1f5f9; --border:#cbd5e1; --foreground:#0f172a; --muted-foreground:#475569; --primary:#2563eb; --primary-foreground:#ffffff; --secondary:#e2e8f0; --secondary-foreground:#1e293b; --code-foreground:#0f172a; }
+    .ltr { direction: ltr; text-align: left; }
+    .code-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .line-row:hover { background-color: color-mix(in srgb, var(--primary) 8%, transparent); }
+    .line-highlight { background-color: color-mix(in srgb, var(--primary) 16%, transparent); border-left: 3px solid var(--primary); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- Header & Assignment Context -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div>
+          <span class="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] mb-1">
+            CS241: Operating System 1 — Assignment 2
+          </span>
+          <h1 class="text-xl font-bold text-[var(--foreground)]">
+            شرح Part 1 بالكامل على الكود: Preemptive Shortest-Job First (SJF / SRTF)
+          </h1>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] ltr">
+          7 Java Files · Line-by-Line Walkthrough
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4 text-sm leading-relaxed">
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3.5 space-y-1.5">
+          <h2 class="font-bold text-[var(--primary)]">1) فكرة الـ Assignment في الأساس</h2>
+          <p class="text-[var(--foreground)]">
+            المطلوب محاكاة نظام تشغيل بيدير Node في Cloud Cluster عليها نوعين من المهام: مهام تفاعلية سريعة (زي Live Web Server) ومهام تقيلة بتاخد وقت CPU طويل (زي PyTorch Training).
+            عشان نقارن أداء الجدولة، الـ Assignment طلب نبني محاكي في Java لخوارزميتين مع حساب وقت الـ <b>Context Switching (CS)</b>:
+          </p>
+          <ul class="list-disc pr-5 text-xs text-[var(--muted-foreground)] space-y-0.5">
+            <li><b>Part 1:</b> خوارزمية <b>Preemptive SJF</b> (أو SRTF) — دايماً تشغل العملية اللي باقي لها أقل وقت.</li>
+            <li><b>Part 2 & 3:</b> خوارزمية <b>ACS</b> (3 Tiers + Demotion Matrix + Aging).</li>
+          </ul>
+        </div>
+
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3.5 space-y-1.5">
+          <h2 class="font-bold text-[var(--primary)]">2) دور Part 1 وخوارزمية Preemptive SJF</h2>
+          <p class="text-[var(--foreground)]">
+            القاعدة الذهبية في Part 1: <b>أقصر عملية متبقية هي اللي لازم تكون على الـ CPU حالاً</b>.
+            لو عملية <code class="ltr code-font">P1</code> شغالة، ووصلت عملية جديدة <code class="ltr code-font">P2</code> وقتها المتبقي أصغر بشكل صارم (<code class="ltr code-font">P2.remaining &lt; P1.remaining</code>):
+          </p>
+          <ul class="list-disc pr-5 text-xs text-[var(--muted-foreground)] space-y-0.5">
+            <li>يحصل <b>Preemption</b> فوراً: نرجّع <code class="ltr code-font">P1</code> للـ Ready Queue.</li>
+            <li>لو <code class="ltr code-font">CS &gt; 0</code>، المعالج يقضي <code class="ltr code-font">CS</code> وحدات زمن في التبديل قبل ما <code class="ltr code-font">P2</code> تبدأ.</li>
+            <li>نحسب لكل عملية: Response Time, Finish Time, Turnaround Time, Waiting Time.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Architecture Map -->
+      <div class="pt-1">
+        <div class="text-xs font-semibold text-[var(--muted-foreground)] mb-2">خريطة علاقة الـ 7 ملفات ببعض في Part 1:</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center text-xs ltr">
+          <button onclick="selectFile('MainSJF.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">MainSJF.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">نقطة البداية والـ Test</div>
+          </button>
+          <button onclick="selectFile('Scheduler.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">Scheduler.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">Interface موحّد</div>
+          </button>
+          <button onclick="selectFile('SjfScheduler.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">SjfScheduler.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">مخ الخوارزمية (SRTF)</div>
+          </button>
+          <button onclick="selectFile('Process.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">Process.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">بيانات وحسابات العملية</div>
+          </button>
+          <button onclick="selectFile('SimulationResult.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">SimulationResult.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">المتوسطات والجدول</div>
+          </button>
+          <button onclick="selectFile('TimeStepSnapshot.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">TimeStepSnapshot.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">لقطة كل ثانية t</div>
+          </button>
+          <button onclick="selectFile('GanttSegment.java')" class="file-chip p-2 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">
+            <div class="font-bold code-font">GanttSegment.java</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">بلوك الـ Gantt Chart</div>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Interactive Explorer -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+      <!-- File Tabs -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border)] bg-[var(--content)]">
+        <div id="fileTabs" class="flex flex-wrap gap-1.5 ltr"></div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-[var(--muted-foreground)]">الانتقال في SjfScheduler:</span>
+          <button onclick="jumpPhase(43)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">1. الوصول</button>
+          <button onclick="jumpPhase(58)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">2. الـ Preemption</button>
+          <button onclick="jumpPhase(98)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">3. استكمال CS</button>
+          <button onclick="jumpPhase(114)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">4. الاختيار</button>
+          <button onclick="jumpPhase(150)" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">5. التنفيذ / Idle</button>
+        </div>
+      </div>
+
+      <!-- File Overview + Functions Table -->
+      <div class="p-4 border-b border-[var(--border)] grid lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 space-y-2">
+          <div class="flex items-center gap-2">
+            <h2 id="fileNameHeading" class="text-base font-bold code-font ltr text-[var(--primary)]"></h2>
+            <span id="fileLineCount" class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] ltr"></span>
+          </div>
+          <p id="fileSummary" class="text-sm text-[var(--foreground)] leading-relaxed"></p>
+          <div id="fileImportantBox" class="text-xs bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1"></div>
+        </div>
+        <div class="lg:col-span-7">
+          <div class="text-xs font-bold text-[var(--muted-foreground)] mb-1.5">كل الـ Functions / Methods والـ Fields المهمة في الملف:</div>
+          <div class="overflow-x-auto border border-[var(--border)] rounded-lg">
+            <table class="w-full text-xs">
+              <thead class="bg-[var(--content)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
+                <tr>
+                  <th class="p-2 text-left ltr">Function / Member</th>
+                  <th class="p-2 text-right">وظيفتها بالتفصيل</th>
+                  <th class="p-2 text-center ltr">السطر</th>
+                </tr>
+              </thead>
+              <tbody id="functionsBody" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Line-by-Line Code + Explanation Table -->
+      <div class="p-3 bg-[var(--content)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-bold text-[var(--foreground)]">عرض الكود سطر بسطر مع الشرح المباشر (اضغط على أي دالة فوق أو مرر على الكود):</span>
+        <span class="text-[var(--muted-foreground)]">العمود الشمال = الكود الحقيقي بالظبط · العمود اليمين = شرح كل سطر/بلوك</span>
+      </div>
+      <div id="codeViewer" class="max-h-[560px] overflow-y-auto divide-y divide-[var(--border)] text-xs"></div>
+    </section>
+
+    <!-- Interactive Trace Walkthrough for SJF -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+        <div>
+          <h2 class="text-base font-bold text-[var(--foreground)]">تتبّع عملي على الكود خطوة بخطوة (Live Code Stepper)</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">اختار حالة من حالات <code class="ltr code-font">MainSJF.java</code> وشوف عند كل ثانية <code class="ltr code-font">t</code> أي سطور في <code class="ltr code-font">SjfScheduler.java</code> بتتنفذ وإيه اللي في الـ Queue:</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <select id="tracePreset" onchange="initTrace()" class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]">
+            <option value="tc1_cs0">Test Case 1 (CS = 0): P1(0,4), P2(1,7), P3(3,2)</option>
+            <option value="tc1_cs1">Test Case 1 (CS = 1): P1(0,4), P2(1,7), P3(3,2)</option>
+            <option value="tc2_cs1">Test Case 2 (CS = 1): P1(0,5), P2(1,6), P3(4,4)</option>
+            <option value="preempt_cs1">حالة Preemption في النص (CS = 1): P1(0,8), P2(2,3)</option>
+          </select>
+          <button onclick="stepTrace(-1)" class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)]">السابق</button>
+          <button onclick="stepTrace(1)" class="px-3 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">الخطوة التالية</button>
+          <button onclick="jumpCodeFromTrace()" class="px-3 py-1.5 rounded border border-[var(--primary)] text-[var(--primary)] font-semibold">اذهب للسطر في الكود</button>
+        </div>
+      </div>
+
+      <div id="traceTimeline" class="flex flex-wrap gap-1.5 ltr"></div>
+
+      <div class="grid md:grid-cols-3 gap-3 text-xs">
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+          <div class="text-[var(--muted-foreground)]">الزمن والحالة الحالية</div>
+          <div id="traceState" class="font-bold text-sm text-[var(--foreground)]"></div>
+          <div id="traceCodeLines" class="code-font ltr text-[var(--primary)]"></div>
+        </div>
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+          <div class="text-[var(--muted-foreground)]">الـ Ready Queue (بعد الترتيب)</div>
+          <div id="traceQueue" class="code-font ltr text-[var(--foreground)]"></div>
+        </div>
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+          <div class="text-[var(--muted-foreground)]">ليه الكود عمل القرار ده؟</div>
+          <div id="traceReason" class="text-[var(--foreground)] leading-relaxed"></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+<script>
+const FILES = {
+  "SjfScheduler.java": {
+    summary: "ده أهم ملف في Part 1 وبيطبّق خوارزمية Preemptive SJF (SRTF) سطر بسطر. بياخد قائمة العمليات ويمشي ثانية بثانية (Time Tick Loop) لحد ما كل العمليات تخلص، وبيسجّل الـ Snapshots والـ Gantt Chart ويرجع SimulationResult.",
+    important: [
+      "<b>ترتيب التساوي (Tie-Breaker):</b> لو عمليتين ليهم نفس الوقت المتبقي، بيختار الأقدم وصولاً، ولو اتساووا يختار بالترتيب الأبجدي للاسم (سطور 59–61 و 116–118).",
+      "<b>شرط الـ Preemption:</b> لازم يكون الوقت المتبقي أقل بشكل صارم <code class='ltr code-font'>&lt;</code> مش <code class='ltr code-font'>&lt;=</code> عشان ميحصلش تبديل مالوش لازمة عند التساوي (سطر 64).",
+      "<b>تعديل الأمان في الـ Context Switch:</b> متغير <code class='ltr code-font'>lastProcessOnCpu</code> بيضمن إن الـ CS مايتحسبش من IDLE أو لنفس العملية (سطر 122)."
+    ],
+    functions: [
+      { sig: "getName()", desc: "بترجع اسم الخوارزمية عشان يتعرض في التقرير والـ GUI.", line: 15 },
+      { sig: "schedule(inputProcesses, quantum, contextSwitch, agingInterval)", desc: "الدالة الرئيسية للمحاكاة: بتنسخ العمليات وتمشي في while loop ثانية بثانية بـ 5 مراحل (وصول، preemption، CS، اختيار، تنفيذ).", line: 20 },
+      { sig: "formatReadyQueue(queue)", desc: "بتحول الـ Ready Queue لنص منسق زي [P2(remaining: 6)] عشان يتخزن في الـ Snapshot.", line: 188 },
+      { sig: "addGanttUnit(segments, name, t, isCS, isIdle)", desc: "بتضيف ثانية واحدة للـ Gantt Chart أو تدمجها مع البلوك اللي قبلها لو نفس العملية شغالة ورا بعضها.", line: 204 }
+    ],
+    code: [
+      "import java.util.ArrayList;",
+      "import java.util.Comparator;",
+      "import java.util.List;",
+      "",
+      "/**",
+      " * Preemptive Shortest-Job First (SJF) / Shortest Remaining Time First (SRTF):",
+      " * - The process with the shortest remaining burst time is always scheduled.",
+      " * - If a newly arrived process has a remaining burst strictly smaller than the currently",
+      " *   executing process, the running process is preempted.",
+      " * - Context switching (CS) overhead is accounted for whenever the CPU switches tasks.",
+      " */",
+      "public class SjfScheduler implements Scheduler {",
+      "",
+      "    @Override",
+      "    public String getName() {",
+      "        return \"Preemptive Shortest-Job First (SJF)\";",
+      "    }",
+      "",
+      "    @Override",
+      "    public SimulationResult schedule(List<Process> inputProcesses, int quantum, int contextSwitch, int agingInterval) {",
+      "        List<Process> processes = new ArrayList<>();",
+      "        for (Process p : inputProcesses) {",
+      "            processes.add(p.copy());",
+      "        }",
+      "",
+      "        List<Process> unvisited = new ArrayList<>(processes);",
+      "        unvisited.sort(Comparator.comparingInt(Process::getArrivalTime));",
+      "",
+      "        List<Process> readyQueue = new ArrayList<>();",
+      "        List<Process> completed = new ArrayList<>();",
+      "        List<TimeStepSnapshot> snapshots = new ArrayList<>();",
+      "        List<GanttSegment> ganttSegments = new ArrayList<>();",
+      "",
+      "        int t = 0;",
+      "        Process running = null;",
+      "        Process lastProcessOnCpu = null;",
+      "        int csRemaining = 0;",
+      "        Process nextProc = null;",
+      "        String csDescription = \"\";",
+      "",
+      "        while (completed.size() < processes.size()) {",
+      "            // 1. Check newly arrived tasks at time t",
+      "            List<Process> newlyArrived = new ArrayList<>();",
+      "            for (Process p : unvisited) {",
+      "                if (p.getArrivalTime() == t) {",
+      "                    newlyArrived.add(p);",
+      "                }",
+      "            }",
+      "            for (Process p : newlyArrived) {",
+      "                readyQueue.add(p);",
+      "                unvisited.remove(p);",
+      "            }",
+      "",
+      "            // Ready queue display string",
+      "            String readyStr = formatReadyQueue(readyQueue);",
+      "",
+      "            // 2. Preemption check if a process is running",
+      "            if (running != null && !readyQueue.isEmpty()) {",
+      "                readyQueue.sort(Comparator.comparingInt(Process::getRemainingTime)",
+      "                        .thenComparingInt(Process::getArrivalTime)",
+      "                        .thenComparing(Process::getName));",
+      "",
+      "                Process shortestReady = readyQueue.get(0);",
+      "                if (shortestReady.getRemainingTime() < running.getRemainingTime()) {",
+      "                    // Preemption occurs!",
+      "                    Process preempted = running;",
+      "                    readyQueue.remove(0);",
+      "                    readyQueue.add(preempted);",
+      "                    running = null;",
+      "",
+      "                    if (contextSwitch > 0) {",
+      "                        csRemaining = contextSwitch;",
+      "                        nextProc = shortestReady;",
+      "                        csDescription = \"Preemption: Context switch saves \" + preempted.getName() + \" and loads \" + shortestReady.getName();",
+      "",
+      "                        snapshots.add(new TimeStepSnapshot(t, \"CS\", csDescription, formatReadyQueue(readyQueue), \"Preempted \" + preempted.getName()));",
+      "                        addGanttUnit(ganttSegments, \"CS\", t, true, false);",
+      "",
+      "                        csRemaining--;",
+      "                        if (csRemaining == 0) {",
+      "                            running = nextProc;",
+      "                            if (running.getStartTime() == -1) {",
+      "                                running.setStartTime(t + 1);",
+      "                            }",
+      "                        }",
+      "                        t++;",
+      "                        continue;",
+      "                    } else {",
+      "                        running = shortestReady;",
+      "                        if (running.getStartTime() == -1) {",
+      "                            running.setStartTime(t);",
+      "                        }",
+      "                    }",
+      "                }",
+      "            }",
+      "",
+      "            // 3. Handle active Context Switch",
+      "            if (csRemaining > 0) {",
+      "                snapshots.add(new TimeStepSnapshot(t, \"CS\", csDescription, readyStr, \"\"));",
+      "                addGanttUnit(ganttSegments, \"CS\", t, true, false);",
+      "",
+      "                csRemaining--;",
+      "                if (csRemaining == 0) {",
+      "                    running = nextProc;",
+      "                    if (running != null && running.getStartTime() == -1) {",
+      "                        running.setStartTime(t + 1);",
+      "                    }",
+      "                }",
+      "                t++;",
+      "                continue;",
+      "            }",
+      "",
+      "            // 4. If CPU is idle, select shortest job from ready queue",
+      "            if (running == null) {",
+      "                if (!readyQueue.isEmpty()) {",
+      "                    readyQueue.sort(Comparator.comparingInt(Process::getRemainingTime)",
+      "                            .thenComparingInt(Process::getArrivalTime)",
+      "                            .thenComparing(Process::getName));",
+      "",
+      "                    Process candidate = readyQueue.remove(0);",
+      "                    // Only incur context switch overhead when switching from a different running process",
+      "                    boolean needsContextSwitch = (contextSwitch > 0 && lastProcessOnCpu != null && lastProcessOnCpu != candidate);",
+      "                    if (needsContextSwitch) {",
+      "                        csRemaining = contextSwitch;",
+      "                        nextProc = candidate;",
+      "                        csDescription = \"Context switch loads \" + candidate.getName();",
+      "",
+      "                        snapshots.add(new TimeStepSnapshot(t, \"CS\", csDescription, formatReadyQueue(readyQueue), \"\"));",
+      "                        addGanttUnit(ganttSegments, \"CS\", t, true, false);",
+      "",
+      "                        csRemaining--;",
+      "                        if (csRemaining == 0) {",
+      "                            running = nextProc;",
+      "                            if (running != null && running.getStartTime() == -1) {",
+      "                                running.setStartTime(t + 1);",
+      "                            }",
+      "                        }",
+      "                        t++;",
+      "                        continue;",
+      "                    } else {",
+      "                        running = candidate;",
+      "                        if (running.getStartTime() == -1) {",
+      "                            running.setStartTime(t);",
+      "                        }",
+      "                    }",
+      "                }",
+      "            }",
+      "",
+      "            // 5. Execute running process",
+      "            if (running != null) {",
+      "                String action = \"Running \" + running.getName() + \" (remaining: \" + running.getRemainingTime() + \")\";",
+      "                snapshots.add(new TimeStepSnapshot(t, running.getName(), action, formatReadyQueue(readyQueue), \"\"));",
+      "                addGanttUnit(ganttSegments, running.getName(), t, false, false);",
+      "",
+      "                lastProcessOnCpu = running;",
+      "                running.decrementRemainingTime();",
+      "                t++;",
+      "",
+      "                if (running.getRemainingTime() == 0) {",
+      "                    running.setFinishTime(t);",
+      "                    completed.add(running);",
+      "                    running = null;",
+      "                }",
+      "            } else {",
+      "                // CPU is Idle",
+      "                lastProcessOnCpu = null;",
+      "                snapshots.add(new TimeStepSnapshot(t, \"IDLE\", \"CPU Idle\", readyStr, \"\"));",
+      "                addGanttUnit(ganttSegments, \"IDLE\", t, false, true);",
+      "                t++;",
+      "            }",
+      "        }",
+      "",
+      "        // Return sorted results matching original order",
+      "        List<Process> orderedProcesses = new ArrayList<>();",
+      "        for (Process orig : inputProcesses) {",
+      "            for (Process comp : completed) {",
+      "                if (comp.getName().equals(orig.getName())) {",
+      "                    orderedProcesses.add(comp);",
+      "                    break;",
+      "                }",
+      "            }",
+      "        }",
+      "",
+      "        return new SimulationResult(getName(), quantum, contextSwitch, agingInterval,",
+      "                orderedProcesses, snapshots, ganttSegments);",
+      "    }",
+      "",
+      "    private String formatReadyQueue(List<Process> queue) {",
+      "        if (queue.isEmpty()) {",
+      "            return \"[Empty]\";",
+      "        }",
+      "        StringBuilder sb = new StringBuilder(\"[\");",
+      "        for (int i = 0; i < queue.size(); i++) {",
+      "            Process p = queue.get(i);",
+      "            sb.append(p.getName()).append(\"(remaining: \").append(p.getRemainingTime()).append(\")\");",
+      "            if (i < queue.size() - 1) {",
+      "                sb.append(\", \");",
+      "            }",
+      "        }",
+      "        sb.append(\"]\");",
+      "        return sb.toString();",
+      "    }",
+      "",
+      "    private void addGanttUnit(List<GanttSegment> segments, String name, int t,",
+      "                              boolean isCS, boolean isIdle) {",
+      "        if (!segments.isEmpty()) {",
+      "            GanttSegment last = segments.get(segments.size() - 1);",
+      "            if (last.getProcessName().equals(name) && last.isContextSwitch() == isCS &&",
+      "                last.isIdle() == isIdle && last.getEndTime() == t) {",
+      "                last.setEndTime(t + 1);",
+      "                return;",
+      "            }",
+      "        }",
+      "        segments.add(new GanttSegment(name, t, t + 1, isCS, isIdle, 0));",
+      "    }",
+      "}"
+    ],
+    notes: {
+      1: "استيراد قوائم ArrayList والمقارنات Comparator لترتيب الطوابير.",
+      12: "الكلاس بيطبّق واجهة Scheduler عشان يشتغل بنفس أسلوب AcsScheduler.",
+      15: "ترجيع اسم الخوارزمية للطباعة والواجهة.",
+      20: "بداية دالة المحاكاة — بتاخد قائمة العمليات والـ CS (بينما quantum و agingInterval موجودين عشان توحيد الـ interface مع ACS).",
+      21: "بناخد نسخة عميقة p.copy() من كل عملية عشان منعدلش البيانات الأصلية لو أعدنا التشغيل.",
+      26: "قائمة unvisited للعمليات اللي لسه موصلتش، مترتبة حسب arrivalTime.",
+      29: "تجهيز readyQueue (الجاهزة)، completed (المنتهية)، snapshots (سجل كل ثانية)، و ganttSegments (الرسم).",
+      34: "t هو عداد الزمن يبدأ من 0؛ running العملية الشغالة؛ lastProcessOnCpu آخر عملية اشتغلت لتجنب CS وهمي؛ csRemaining عداد الـ CS.",
+      41: "اللوب الرئيسي بيفضل شغال ثانية بثانية لحد ما عدد العمليات المنتهية يساوي الإجمالي.",
+      43: "المرحلة (1) الوصول: بنشوف مين من unvisited وصل في الثانية الحالية t، وننقله من unvisited لـ readyQueue.",
+      55: "تجهيز نص الـ Ready Queue قبل اتخاذ القرار في الثانية t.",
+      58: "المرحلة (2) فحص الـ Preemption: لو فيه عملية شغالة وكمان فيه عمليات منتظرة في readyQueue.",
+      59: "ترتيب readyQueue تصاعدياً حسب: أقل remainingTime، ثم أقدم arrivalTime، ثم الاسم.",
+      63: "shortestReady هو أقصر عملية منتظرة. لو وقتها المتبقي أصغر بشكل صارم (<) من العملية الشغالة -> نعمل Preemption!",
+      66: "نطلع running الحالية ونرجعها readyQueue ونمسح shortestReady من readyQueue.",
+      71: "لو فيه Context Switch (CS > 0): نسجّل csRemaining، ونحفظ لقطة 'CS'، وننقص csRemaining بواحد لأن الثانية دي بتتصرف في الـ CS.",
+      80: "لو CS=1 مثلاً، csRemaining يبقى 0 في نفس الثانية؛ فنجهّز nextProc تشتغل من الثانية الجاية (t + 1) ونزود t ثم continue.",
+      88: "لو CS = 0: تبديل فوري في نفس اللحظة، ونسجل startTime = t لو دي أول مرة العملية تشوف الـ CPU.",
+      98: "المرحلة (3) لو فيه CS لسه شغال من خطوة سابقة (مثلاً لو CS = 2)، نكمل استهلاك ثانية CS وننقص العداد ثم continue.",
+      114: "المرحلة (4) لو الـ CPU فاضي (running == null) والـ readyQueue مش فاضي: نرتبه بنفس المعيار ونختار أقصر عملية candidate.",
+      122: "الشرط المهم: يحصل CS فقط لو contextSwitch > 0 وكان فيه عملية مختلفة شغالة قبلها (مش من IDLE ومش لنفس العملية).",
+      123: "لو محتاجين CS: نسجل ثانية CS ونأخر تشغيل candidate للثانية الجاية، وإلا نشغلها فوراً عند t.",
+      150: "المرحلة (5) التنفيذ الفعلي: لو running != null، نسجل لقطة + بلوك في Gantt، نحفظ lastProcessOnCpu، وننقص remainingTime، ونزود الزمن t++.",
+      159: "لو العملية خلصت (remainingTime == 0): نحسب finishTime (واللي أوتوماتيك بيحسب Turnaround و Waiting) وننقلها لـ completed.",
+      165: "لو مفيش ولا عملية شغالة ولا جاهزة: الـ CPU في حالة IDLE، ونصفر lastProcessOnCpu = null، ونسجل ثانية IDLE.",
+      174: "بعد انتهاء كل العمليات: نعيد ترتيب قائمة النتائج بنفس ترتيب الإدخال الأصلي (P1, P2, P3...) عشان الجدول يطلع منظم.",
+      184: "نجمع كل النتائج في كائن SimulationResult اللي بيحسب المتوسطات ونسبة استغلال المعالج.",
+      188: "دالة مساعدة بتحول الطابور لنص مقروء زي [P2(remaining: 6), P3(remaining: 4)].",
+      204: "دالة ذكية للـ Gantt Chart: لو الثانية الحالية تخص نفس العملية ونفس الحالة والزمن متصل (last.endTime == t)، بتمد نهاية البلوك بدل ما تعمل بلوك جديد كل ثانية."
+    }
+  },
+
+  "MainSJF.java": {
+    summary: "ملف التشغيل المستقل (Standalone Runner) بتاع Part 1. بيعرّف حالات الاختبار (Test Case 1 و Test Case 2)، وينادي SjfScheduler، ويطبع جدول المقاييس ورسمة الـ Gantt Chart في الـ Console.",
+    important: [
+      "بيجرّب Test Case 1 مرتين: مرة بـ <code class='ltr code-font'>CS = 0</code> ومرة بـ <code class='ltr code-font'>CS = 1</code> عشان يوضح تأثير الـ Context Switch.",
+      "بيجرّب Test Case 2 بـ <code class='ltr code-font'>CS = 1</code>."
+    ],
+    functions: [
+      { sig: "main(String[] args)", desc: "الدالة الرئيسية: تجهز بيانات العمليات وتنادي sjf.schedule(...) وتطبع الجداول والـ Gantt Charts.", line: 10 }
+    ],
+    code: [
+      "import java.util.ArrayList;",
+      "import java.util.List;",
+      "",
+      "/**",
+      " * Standalone Runner for Part 1: Preemptive Shortest-Job First (SJF / SRTF) Scheduling.",
+      " * Evaluates SJF under different Context Switching (CS) values.",
+      " */",
+      "public class MainSJF {",
+      "",
+      "    public static void main(String[] args) {",
+      "        System.out.println(\"==========================================================================================\");",
+      "        System.out.println(\" PART 1: PREEMPTIVE SHORTEST-JOB FIRST (SJF / SRTF) SIMULATION\");",
+      "        System.out.println(\" Context switching (CS) is accounted for in all preemptions & dispatches.\");",
+      "        System.out.println(\"==========================================================================================\\n\");",
+      "",
+      "        SjfScheduler sjf = new SjfScheduler();",
+      "",
+      "        // 1. Test Case 1 with CS = 0",
+      "        List<Process> tc1 = new ArrayList<>();",
+      "        tc1.add(new Process(\"P1\", 0, 4, 2));",
+      "        tc1.add(new Process(\"P2\", 1, 7, 3));",
+      "        tc1.add(new Process(\"P3\", 3, 2, 1));",
+      "",
+      "        System.out.println(\">>> 1. Running Test Case 1 (CS = 0):\");",
+      "        SimulationResult res1 = sjf.schedule(tc1, 3, 0, 4);",
+      "        System.out.println(res1.getProcessMetricsTable());",
+      "        System.out.println(res1.getGanttChartString());",
+      "        System.out.println();",
+      "",
+      "        // 2. Test Case 1 with CS = 1 (Showing Preemption Penalty)",
+      "        System.out.println(\">>> 2. Running Test Case 1 with Context Switch Overhead (CS = 1):\");",
+      "        SimulationResult res1_cs1 = sjf.schedule(tc1, 3, 1, 4);",
+      "        System.out.println(res1_cs1.getProcessMetricsTable());",
+      "        System.out.println(res1_cs1.getGanttChartString());",
+      "        System.out.println();",
+      "",
+      "        // 3. Test Case 2 with CS = 1",
+      "        List<Process> tc2 = new ArrayList<>();",
+      "        tc2.add(new Process(\"P1\", 0, 5, 4));",
+      "        tc2.add(new Process(\"P2\", 1, 6, 2));",
+      "        tc2.add(new Process(\"P3\", 4, 4, 3));",
+      "",
+      "        System.out.println(\">>> 3. Running Test Case 2 (CS = 1):\");",
+      "        SimulationResult res2 = sjf.schedule(tc2, 3, 1, 4);",
+      "        System.out.println(res2.getProcessMetricsTable());",
+      "        System.out.println(res2.getGanttChartString());",
+      "    }",
+      "}"
+    ],
+    notes: {
+      10: "نقطة بدء تنفيذ برنامج Part 1.",
+      16: "إنشاء كائن من SjfScheduler.",
+      19: "تجهيز Test Case 1: P1(وصل 0، مدة 4)، P2(وصل 1، مدة 7)، P3(وصل 3، مدة 2).",
+      25: "تشغيل المحاكاة على Test Case 1 بـ CS = 0، ثم طباعة جدول النتائج ورسمة الـ Gantt.",
+      32: "إعادة تشغيل نفس Test Case 1 بس مع CS = 1 لتوضيح تكلفة التبديل.",
+      38: "تجهيز وتشغيل Test Case 2 (P1:0,5 | P2:1,6 | P3:4,4) مع CS = 1."
+    }
+  },
+
+  "Process.java": {
+    summary: "يمثّل العملية (Container Task) الواحدة. بيحتفظ بالبيانات الأساسية (الاسم، وقت الوصول، مدة التشغيل، الأولوية) وكمان بيحسب ويحدث الأوقات الديناميكية: Response Time و Turnaround Time و Waiting Time.",
+    important: [
+      "<b>حساب Response Time:</b> بيتم جوه <code class='ltr code-font'>setStartTime(t)</code> أول مرة فقط: <code class='ltr code-font'>startTime - arrivalTime</code> (سطور 114–119).",
+      "<b>حساب Turnaround و Waiting:</b> بيتم أوتوماتيك جوه <code class='ltr code-font'>setFinishTime(t)</code>:<br><code class='ltr code-font'>Turnaround = finishTime - arrivalTime</code><br><code class='ltr code-font'>Waiting = Turnaround - burstTime</code> (سطور 125–129)."
+    ],
+    functions: [
+      { sig: "Process(name, arrival, burst, priority)", desc: "Constructor بيهيأ العملية ويبدأ remainingTime = burstTime و startTime = -1.", line: 21 },
+      { sig: "copy()", desc: "بيرجع نسخة جديدة تماماً عشان إعادة التشغيل ما تتأثرش ببيانات قديمة.", line: 41 },
+      { sig: "decrementRemainingTime()", desc: "بينقص remainingTime بمقدار 1 مع كل ثانية تنفيذ.", line: 80 },
+      { sig: "setStartTime(startTime)", desc: "بيثبّت وقت أول تشغيل ويحسب responseTime مرة واحدة فقط.", line: 114 },
+      { sig: "setFinishTime(finishTime)", desc: "بيثبّت وقت الانتهاء ويحسب turnaroundTime و waitingTime فوراً.", line: 125 },
+      { sig: "updateAging(...)", desc: "دالة مساعدة لـ ACS لحساب الـ Aging في Tier 2 (غير مستخدمة في SJF).", line: 147 }
+    ],
+    code: [
+      "/**",
+      " * Represents a process / container task in the Cloud-Cluster CPU Scheduling simulator.",
+      " */",
+      "public class Process implements Cloneable {",
+      "    private String name;",
+      "    private int arrivalTime;",
+      "    private int burstTime;",
+      "    private int initialPriority;",
+      "    ",
+      "    // Dynamic execution state",
+      "    private int remainingTime;",
+      "    private int effectivePriority;",
+      "    private int currentTier; // 1: Tier 1 (RR), 2: Tier 2 (Priority)",
+      "    private int tier2EntryTime;",
+      "    private int startTime; // First time scheduled on CPU",
+      "    private int finishTime;",
+      "    private int waitingTime;",
+      "    private int turnaroundTime;",
+      "    private int responseTime;",
+      "",
+      "    public Process(String name, int arrivalTime, int burstTime, int initialPriority) {",
+      "        this.name = name;",
+      "        this.arrivalTime = arrivalTime;",
+      "        this.burstTime = burstTime;",
+      "        this.initialPriority = initialPriority;",
+      "        this.remainingTime = burstTime;",
+      "        this.effectivePriority = initialPriority;",
+      "        this.currentTier = 1;",
+      "        this.tier2EntryTime = -1;",
+      "        this.startTime = -1;",
+      "        this.finishTime = 0;",
+      "        this.waitingTime = 0;",
+      "        this.turnaroundTime = 0;",
+      "        this.responseTime = -1;",
+      "    }",
+      "",
+      "    public Process(String name, int arrivalTime, int burstTime) {",
+      "        this(name, arrivalTime, burstTime, 0);",
+      "    }",
+      "",
+      "    public Process copy() {",
+      "        Process p = new Process(this.name, this.arrivalTime, this.burstTime, this.initialPriority);",
+      "        p.remainingTime = this.burstTime;",
+      "        p.effectivePriority = this.initialPriority;",
+      "        p.currentTier = 1;",
+      "        p.tier2EntryTime = -1;",
+      "        p.startTime = -1;",
+      "        p.finishTime = 0;",
+      "        p.waitingTime = 0;",
+      "        p.turnaroundTime = 0;",
+      "        p.responseTime = -1;",
+      "        return p;",
+      "    }",
+      "",
+      "    // Getters and Setters",
+      "    public String getName() {",
+      "        return name;",
+      "    }",
+      "",
+      "    public int getArrivalTime() {",
+      "        return arrivalTime;",
+      "    }",
+      "",
+      "    public int getBurstTime() {",
+      "        return burstTime;",
+      "    }",
+      "",
+      "    public int getInitialPriority() {",
+      "        return initialPriority;",
+      "    }",
+      "",
+      "    public int getRemainingTime() {",
+      "        return remainingTime;",
+      "    }",
+      "",
+      "    public void setRemainingTime(int remainingTime) {",
+      "        this.remainingTime = remainingTime;",
+      "    }",
+      "",
+      "    public void decrementRemainingTime() {",
+      "        if (this.remainingTime > 0) {",
+      "            this.remainingTime--;",
+      "        }",
+      "    }",
+      "",
+      "    public int getEffectivePriority() {",
+      "        return effectivePriority;",
+      "    }",
+      "",
+      "    public void setEffectivePriority(int effectivePriority) {",
+      "        this.effectivePriority = effectivePriority;",
+      "    }",
+      "",
+      "    public int getCurrentTier() {",
+      "        return currentTier;",
+      "    }",
+      "",
+      "    public void setCurrentTier(int currentTier) {",
+      "        this.currentTier = currentTier;",
+      "    }",
+      "",
+      "    public int getTier2EntryTime() {",
+      "        return tier2EntryTime;",
+      "    }",
+      "",
+      "    public void setTier2EntryTime(int tier2EntryTime) {",
+      "        this.tier2EntryTime = tier2EntryTime;",
+      "    }",
+      "",
+      "    public int getStartTime() {",
+      "        return startTime;",
+      "    }",
+      "",
+      "    public void setStartTime(int startTime) {",
+      "        this.startTime = startTime;",
+      "        if (this.responseTime == -1) {",
+      "            this.responseTime = startTime - this.arrivalTime;",
+      "        }",
+      "    }",
+      "",
+      "    public int getFinishTime() {",
+      "        return finishTime;",
+      "    }",
+      "",
+      "    public void setFinishTime(int finishTime) {",
+      "        this.finishTime = finishTime;",
+      "        this.turnaroundTime = finishTime - this.arrivalTime;",
+      "        this.waitingTime = this.turnaroundTime - this.burstTime;",
+      "    }",
+      "",
+      "    public int getWaitingTime() {",
+      "        return waitingTime;",
+      "    }",
+      "",
+      "    public int getTurnaroundTime() {",
+      "        return turnaroundTime;",
+      "    }",
+      "",
+      "    public int getResponseTime() {",
+      "        return responseTime;",
+      "    }",
+      "",
+      "    /**",
+      "     * Updates aging for a process waiting in Tier 2.",
+      "     * Formula: Effective Priority = Initial Priority - floor(WaitTime / agingInterval)",
+      "     */",
+      "    public void updateAging(int currentTime, int agingInterval) {",
+      "        if (currentTier == 2 && tier2EntryTime >= 0 && agingInterval > 0) {",
+      "            int waitTime = currentTime - tier2EntryTime;",
+      "            int aging = waitTime / agingInterval;",
+      "            this.effectivePriority = this.initialPriority - aging;",
+      "        }",
+      "    }",
+      "",
+      "    @Override",
+      "    public String toString() {",
+      "        return name + \" (remaining: \" + remainingTime + \", Priority: \" + effectivePriority + \")\";",
+      "    }",
+      "}"
+    ],
+    notes: {
+      5: "خصائص العملية الثابتة (الاسم، الوصول، زمن التنفيذ المطلوب، الأولوية).",
+      11: "الحالة الديناميكية أثناء المحاكاة: المتبقي start/finish/waiting/turnaround/response.",
+      21: "Constructor بيهيأ remainingTime = burstTime و responseTime = -1 (يعني لسه مشتغلتش).",
+      41: "copy() بترجع نسخة مستقلة في الذاكرة عشان جدول الإدخال ما يتبوظش.",
+      80: "إنقاص الوقت المتبقي بثانية واحدة طالما > 0.",
+      114: "حفظ أول لحظة دخلت فيها العملية على المعالج وحساب Response Time = startTime - arrivalTime.",
+      125: "لحظة انتهاء العملية: حساب Turnaround = finish - arrival، و Waiting = Turnaround - burst.",
+      147: "معادلة الـ Aging للـ Tier 2 في خوارزمية ACS."
+    }
+  },
+
+  "SimulationResult.java": {
+    summary: "كلاس تجميع النتائج. أول ما بيتعمل له Instantiate، بينادي computeMetrics() لحساب المتوسطات (Avg Waiting, Avg Turnaround, Avg Response) و CPU Utilization و Throughput من خلال قائمة العمليات والـ Gantt Segments، وكمان بيجهز الجداول النصية للطباعة.",
+    important: [
+      "<b>معادلة CPU Utilization:</b> مجموع مدد تنفيذ العمليات الحقيقي (بدون وقت الـ CS أو الـ IDLE) مقسوم على <code class='ltr code-font'>totalTime * 100</code> (سطر 80).",
+      "<b>Throughput:</b> عدد العمليات المنتهية مقسوم على <code class='ltr code-font'>totalTime</code> (سطر 81)."
+    ],
+    functions: [
+      { sig: "SimulationResult(...)", desc: "Constructor بيخزن القوائم وينادي computeMetrics() أوتوماتيك.", line: 25 },
+      { sig: "computeMetrics()", desc: "يحسب متوسط Waiting/Turnaround/Response ويجمع أوقات Busy و CS و Idle ويحسب CPU Util و Throughput.", line: 38 },
+      { sig: "getProcessMetricsTable()", desc: "يبني جدول نصي مرتب فيه كل عملية وكل المتوسطات.", line: 106 },
+      { sig: "getGanttChartString()", desc: "يرسم Gantt Chart نصي في الـ Console ومعاه الأزمنة تحت كل بلوك.", line: 125 }
+    ],
+    code: [
+      "import java.util.ArrayList;",
+      "import java.util.List;",
+      "",
+      "/**",
+      " * Aggregates all simulation performance metrics, logs, and Gantt charts.",
+      " */",
+      "public class SimulationResult {",
+      "    private String algorithmName;",
+      "    private int quantum;",
+      "    private int contextSwitch;",
+      "    private int agingInterval;",
+      "    private List<Process> processes;",
+      "    private List<TimeStepSnapshot> snapshots;",
+      "    private List<GanttSegment> ganttSegments;",
+      "    private int totalTime;",
+      "    private int cpuBusyTime;",
+      "    private int totalContextSwitchTime;",
+      "    private int idleTime;",
+      "    private double averageWaitingTime;",
+      "    private double averageTurnaroundTime;",
+      "    private double averageResponseTime;",
+      "    private double cpuUtilization;",
+      "    private double throughput;",
+      "",
+      "    public SimulationResult(String algorithmName, int quantum, int contextSwitch, int agingInterval,",
+      "                            List<Process> processes, List<TimeStepSnapshot> snapshots, ",
+      "                            List<GanttSegment> ganttSegments) {",
+      "        this.algorithmName = algorithmName;",
+      "        this.quantum = quantum;",
+      "        this.contextSwitch = contextSwitch;",
+      "        this.agingInterval = agingInterval;",
+      "        this.processes = processes != null ? processes : new ArrayList<>();",
+      "        this.snapshots = snapshots != null ? snapshots : new ArrayList<>();",
+      "        this.ganttSegments = ganttSegments != null ? ganttSegments : new ArrayList<>();",
+      "        computeMetrics();",
+      "    }",
+      "",
+      "    private void computeMetrics() {",
+      "        if (processes.isEmpty()) {",
+      "            return;",
+      "        }",
+      "",
+      "        double totalWait = 0;",
+      "        double totalTurnaround = 0;",
+      "        double totalResponse = 0;",
+      "        int maxFinish = 0;",
+      "",
+      "        for (Process p : processes) {",
+      "            totalWait += p.getWaitingTime();",
+      "            totalTurnaround += p.getTurnaroundTime();",
+      "            totalResponse += Math.max(0, p.getResponseTime());",
+      "            if (p.getFinishTime() > maxFinish) {",
+      "                maxFinish = p.getFinishTime();",
+      "            }",
+      "        }",
+      "",
+      "        this.totalTime = maxFinish;",
+      "        this.averageWaitingTime = totalWait / processes.size();",
+      "        this.averageTurnaroundTime = totalTurnaround / processes.size();",
+      "        this.averageResponseTime = totalResponse / processes.size();",
+      "",
+      "        int busy = 0;",
+      "        int cs = 0;",
+      "        int idle = 0;",
+      "        for (GanttSegment seg : ganttSegments) {",
+      "            int duration = seg.getDuration();",
+      "            if (seg.isContextSwitch()) {",
+      "                cs += duration;",
+      "            } else if (seg.isIdle()) {",
+      "                idle += duration;",
+      "            } else {",
+      "                busy += duration;",
+      "            }",
+      "        }",
+      "        this.cpuBusyTime = busy;",
+      "        this.totalContextSwitchTime = cs;",
+      "        this.idleTime = idle;",
+      "",
+      "        if (totalTime > 0) {",
+      "            this.cpuUtilization = (double) busy / totalTime * 100.0;",
+      "            this.throughput = (double) processes.size() / totalTime;",
+      "        } else {",
+      "            this.cpuUtilization = 0.0;",
+      "            this.throughput = 0.0;",
+      "        }",
+      "    }",
+      "",
+      "    // Getters",
+      "    public String getAlgorithmName() { return algorithmName; }",
+      "    public int getQuantum() { return quantum; }",
+      "    public int getContextSwitch() { return contextSwitch; }",
+      "    public int getAgingInterval() { return agingInterval; }",
+      "    public List<Process> getProcesses() { return processes; }",
+      "    public List<TimeStepSnapshot> getSnapshots() { return snapshots; }",
+      "    public List<GanttSegment> getGanttSegments() { return ganttSegments; }",
+      "    public int getTotalTime() { return totalTime; }",
+      "    public int getCpuBusyTime() { return cpuBusyTime; }",
+      "    public int getTotalContextSwitchTime() { return totalContextSwitchTime; }",
+      "    public int getIdleTime() { return idleTime; }",
+      "    public double getAverageWaitingTime() { return averageWaitingTime; }",
+      "    public double getAverageTurnaroundTime() { return averageTurnaroundTime; }",
+      "    public double getAverageResponseTime() { return averageResponseTime; }",
+      "    public double getCpuUtilization() { return cpuUtilization; }",
+      "    public double getThroughput() { return throughput; }",
+      "",
+      "    public String getProcessMetricsTable() {",
+      "        StringBuilder sb = new StringBuilder();",
+      "        sb.append(String.format(\"%-8s | %-12s | %-10s | %-16s | %-12s | %-15s | %-12s | %-12s\\n\",",
+      "                \"Process\", \"Arrival Time\", \"Burst Time\", \"Initial Priority\", \"Response Time\", \"Finish Time\", \"Turnaround\", \"Waiting Time\"));",
+      "        sb.append(\"-\".repeat(108)).append(\"\\n\");",
+      "        for (Process p : processes) {",
+      "            sb.append(String.format(\"%-8s | %-12d | %-10d | %-16d | %-12d | %-15d | %-12d | %-12d\\n\",",
+      "                    p.getName(), p.getArrivalTime(), p.getBurstTime(), p.getInitialPriority(),",
+      "                    p.getResponseTime(), p.getFinishTime(), p.getTurnaroundTime(), p.getWaitingTime()));",
+      "        }",
+      "        sb.append(\"-\".repeat(108)).append(\"\\n\");",
+      "        sb.append(String.format(\"Average Turnaround Time: %.2f time units\\n\", averageTurnaroundTime));",
+      "        sb.append(String.format(\"Average Waiting Time:    %.2f time units\\n\", averageWaitingTime));",
+      "        sb.append(String.format(\"Average Response Time:   %.2f time units\\n\", averageResponseTime));",
+      "        sb.append(String.format(\"CPU Utilization:         %.2f%%\\n\", cpuUtilization));",
+      "        sb.append(String.format(\"Throughput:              %.4f processes/unit\\n\", throughput));",
+      "        return sb.toString();",
+      "    }",
+      "",
+      "    public String getGanttChartString() {",
+      "        StringBuilder sb = new StringBuilder();",
+      "        sb.append(\"Gantt Chart:\\n\");",
+      "        sb.append(\"|\");",
+      "        for (GanttSegment seg : ganttSegments) {",
+      "            String label = seg.isContextSwitch() ? \"CS\" : (seg.isIdle() ? \"IDLE\" : seg.getProcessName());",
+      "            sb.append(String.format(\" %-4s |\", label));",
+      "        }",
+      "        sb.append(\"\\n\");",
+      "        if (!ganttSegments.isEmpty()) {",
+      "            sb.append(ganttSegments.get(0).getStartTime());",
+      "            for (GanttSegment seg : ganttSegments) {",
+      "                sb.append(String.format(\"%7d\", seg.getEndTime()));",
+      "            }",
+      "            sb.append(\"\\n\");",
+      "        }",
+      "        return sb.toString();",
+      "    }",
+      "}"
+    ],
+    notes: {
+      25: "بياخد قوائم العمليات والـ Snapshots والـ Gantt ويحسب المؤشرات فوراً عبر computeMetrics().",
+      48: "تجميع Waiting و Turnaround و Response لكل العمليات وإيجاد أكبر Finish Time كـ totalTime.",
+      65: "المرور على بلوكات الـ Gantt لتقسيم الزمن الإجمالي إلى: busy (شغل فعلي)، cs (تبديل)، idle (فراغ).",
+      80: "حساب نسبة استغلال المعالج (busy / totalTime * 100) ومعدل الإنتاجية.",
+      106: "تنسيق جدول النتائج بـ String.format للطباعة في الـ Console.",
+      125: "تنسيق الـ Gantt Chart النصي مع أرقام البداية والنهاية تحت كل بلوك."
+    }
+  },
+
+  "TimeStepSnapshot.java": {
+    summary: "كائن بيوثّق حالة السيستم عند ثانية واحدة (Time Step t). ليه Constructor مخصص لـ SJF (بياخد readyQueueState) و Constructor تاني لـ ACS (بياخد tier1State و tier2State).",
+    important: [
+      "في Part 1، <code class='ltr code-font'>SjfScheduler</code> بيستخدم الـ Constructor التاني (سطور 24–32) اللي بيحط الـ Ready Queue في <code class='ltr code-font'>readyQueueState</code>."
+    ],
+    functions: [
+      { sig: "TimeStepSnapshot(time, active, action, tier1, tier2, notes)", desc: "Constructor خاص بـ ACS لتخزين حالة Tier 1 و Tier 2.", line: 13 },
+      { sig: "TimeStepSnapshot(time, active, action, readyQueueState, notes)", desc: "Constructor خاص بـ SJF لتخزين حالة الـ Ready Queue وملاحظات الـ Preemption.", line: 24 },
+      { sig: "toString()", desc: "بيطبع اللقطة بشكل منسق في سطرين أو أكتر.", line: 63 }
+    ],
+    code: [
+      "/**",
+      " * Represents the detailed heuristic demotion matrix and queue states at a single time step.",
+      " */",
+      "public class TimeStepSnapshot {",
+      "    private int time;",
+      "    private String activeProcess;",
+      "    private String action;",
+      "    private String tier1State;",
+      "    private String tier2State;",
+      "    private String readyQueueState; // For SJF",
+      "    private String notes;",
+      "",
+      "    public TimeStepSnapshot(int time, String activeProcess, String action, ",
+      "                            String tier1State, String tier2State, String notes) {",
+      "        this.time = time;",
+      "        this.activeProcess = activeProcess;",
+      "        this.action = action;",
+      "        this.tier1State = tier1State;",
+      "        this.tier2State = tier2State;",
+      "        this.readyQueueState = \"\";",
+      "        this.notes = notes != null ? notes : \"\";",
+      "    }",
+      "",
+      "    public TimeStepSnapshot(int time, String activeProcess, String action, String readyQueueState, String notes) {",
+      "        this.time = time;",
+      "        this.activeProcess = activeProcess;",
+      "        this.action = action;",
+      "        this.tier1State = \"\";",
+      "        this.tier2State = \"\";",
+      "        this.readyQueueState = readyQueueState;",
+      "        this.notes = notes != null ? notes : \"\";",
+      "    }",
+      "",
+      "    public int getTime() {",
+      "        return time;",
+      "    }",
+      "",
+      "    public String getActiveProcess() {",
+      "        return activeProcess;",
+      "    }",
+      "",
+      "    public String getAction() {",
+      "        return action;",
+      "    }",
+      "",
+      "    public String getTier1State() {",
+      "        return tier1State;",
+      "    }",
+      "",
+      "    public String getTier2State() {",
+      "        return tier2State;",
+      "    }",
+      "",
+      "    public String getReadyQueueState() {",
+      "        return readyQueueState;",
+      "    }",
+      "",
+      "    public String getNotes() {",
+      "        return notes;",
+      "    }",
+      "",
+      "    @Override",
+      "    public String toString() {",
+      "        StringBuilder sb = new StringBuilder();",
+      "        sb.append(String.format(\"Time: %2d | Active: %-4s | %s\", time, activeProcess, action));",
+      "        if (!tier1State.isEmpty()) {",
+      "            sb.append(\"\\n        \").append(tier1State);",
+      "        }",
+      "        if (!tier2State.isEmpty()) {",
+      "            sb.append(\"\\n        \").append(tier2State);",
+      "        }",
+      "        if (!readyQueueState.isEmpty()) {",
+      "            sb.append(\"\\n        Ready: \").append(readyQueueState);",
+      "        }",
+      "        if (!notes.isEmpty()) {",
+      "            sb.append(\"\\n        Notes: \").append(notes);",
+      "        }",
+      "        return sb.toString();",
+      "    }",
+      "}"
+    ],
+    notes: {
+      13: "Constructor للـ ACS (Tier 1 & Tier 2).",
+      24: "Constructor للـ SJF (بيخزن الـ Ready Queue فقط).",
+      63: "تنسيق اللقطة للطباعة النصية."
+    }
+  },
+
+  "GanttSegment.java": {
+    summary: "بيمثل فترة زمنية متصلة واحدة [startTime - endTime] على الـ Gantt Chart (سواء كانت تنفيذ عملية، أو Context Switch، أو IDLE).",
+    important: [
+      "دالة <code class='ltr code-font'>setEndTime</code> بتستخدمها <code class='ltr code-font'>addGanttUnit</code> لتمديد البلوك لما نفس العملية تكمل في الثانية اللي بعدها."
+    ],
+    functions: [
+      { sig: "GanttSegment(name, start, end, isCS, isIdle, tier)", desc: "ينشئ قطعة زمنية جديدة على الـ Gantt.", line: 12 },
+      { sig: "getDuration()", desc: "يحسب طول الفترة: endTime - startTime.", line: 33 },
+      { sig: "setEndTime(endTime)", desc: "يمد نهاية الفترة لو نفس العملية مكملة.", line: 49 }
+    ],
+    code: [
+      "/**",
+      " * Represents a single block in the Gantt chart timeline.",
+      " */",
+      "public class GanttSegment {",
+      "    private String processName;",
+      "    private int startTime;",
+      "    private int endTime;",
+      "    private boolean isContextSwitch;",
+      "    private boolean isIdle;",
+      "    private int tier; // 1: Tier 1, 2: Tier 2, 0: SJF/None",
+      "",
+      "    public GanttSegment(String processName, int startTime, int endTime, boolean isContextSwitch, boolean isIdle, int tier) {",
+      "        this.processName = processName;",
+      "        this.startTime = startTime;",
+      "        this.endTime = endTime;",
+      "        this.isContextSwitch = isContextSwitch;",
+      "        this.isIdle = isIdle;",
+      "        this.tier = tier;",
+      "    }",
+      "",
+      "    public String getProcessName() {",
+      "        return processName;",
+      "    }",
+      "",
+      "    public int getStartTime() {",
+      "        return startTime;",
+      "    }",
+      "",
+      "    public int getEndTime() {",
+      "        return endTime;",
+      "    }",
+      "",
+      "    public int getDuration() {",
+      "        return endTime - startTime;",
+      "    }",
+      "",
+      "    public boolean isContextSwitch() {",
+      "        return isContextSwitch;",
+      "    }",
+      "",
+      "    public boolean isIdle() {",
+      "        return isIdle;",
+      "    }",
+      "",
+      "    public int getTier() {",
+      "        return tier;",
+      "    }",
+      "",
+      "    public void setEndTime(int endTime) {",
+      "        this.endTime = endTime;",
+      "    }",
+      "",
+      "    @Override",
+      "    public String toString() {",
+      "        return String.format(\"[%d-%d: %s%s]\", startTime, endTime, processName, ",
+      "                isContextSwitch ? \" (CS)\" : (tier > 0 ? \" (T\" + tier + \")\" : \"\"));",
+      "    }",
+      "}"
+    ],
+    notes: {
+      12: "تهيئة البلوك ببداية ونهاية وعلامتي isContextSwitch و isIdle (والـ tier دايماً 0 في SJF).",
+      33: "المدة = النهاية ناقص البداية.",
+      49: "تحديث النهاية عند دمج الثواني المتتالية."
+    }
+  },
+
+  "Scheduler.java": {
+    summary: "Interface بسيط جداً بيوحّد شكل أي Scheduler في المشروع (سواء SjfScheduler أو AcsScheduler) عشان الـ GUI أو Main يقدروا ينادوا أي واحد فيهم بنفس الدالة.",
+    important: [
+      "فكرة الـ Polymorphism هنا: الـ GUI مش محتاجة تعرف تفاصيل كل خوارزمية، بس بتنده على <code class='ltr code-font'>schedule(...)</code>."
+    ],
+    functions: [
+      { sig: "getName()", desc: "إرجاع اسم الخوارزمية.", line: 7 },
+      { sig: "schedule(inputProcesses, quantum, contextSwitch, agingInterval)", desc: "تشغيل المحاكاة وإرجاع SimulationResult.", line: 8 }
+    ],
+    code: [
+      "import java.util.List;",
+      "",
+      "/**",
+      " * Interface defining common scheduling behavior.",
+      " */",
+      "public interface Scheduler {",
+      "    String getName();",
+      "    SimulationResult schedule(List<Process> inputProcesses, int quantum, int contextSwitch, int agingInterval);",
+      "}"
+    ],
+    notes: {
+      6: "تعريف الواجهة المشتركة بين SJF و ACS.",
+      8: "توقيع دالة الجدولة الموحد."
+    }
+  }
+};
+
+const TRACES = {
+  tc1_cs0: [
+    { t: 0, state: "t=0 | Running: P1 (rem 4→3)", lines: "44–52, 114–146, 150–158", queue: "[Empty]", reason: "P1 وصلت عند t=0. الـ CPU فاضي، مفيش CS (CS=0 و lastProcessOnCpu=null). P1 تبدأ فوراً (startTime=0, RT=0)." },
+    { t: 1, state: "t=1 | Running: P1 (rem 3→2)", lines: "44–52, 58–64, 150–158", queue: "[P2(remaining: 7)]", reason: "P2 وصلت عند t=1 بمدة 7. بنقارن في سطر 64: هل P2(7) < P1(3)؟ لأ! إذن مفيش Preemption و P1 تكمل." },
+    { t: 2, state: "t=2 | Running: P1 (rem 2→1)", lines: "58–64, 150–158", queue: "[P2(remaining: 7)]", reason: "مفيش وصول جديد؛ P2(7) لسه أكبر من P1(2). P1 تكمل." },
+    { t: 3, state: "t=3 | Running: P1 (rem 1→0) [Finish=4]", lines: "44–52, 58–64, 150–163", queue: "[P3(remaining: 2), P2(remaining: 7)]", reason: "P3 وصلت بمدة 2. هل P3(2) < P1(1)؟ لأ! P1 تكمل ثانية وتخلص عند t=4 (TT=4, WT=0)." },
+    { t: 4, state: "t=4 | Running: P3 (rem 2→1)", lines: "114–146, 150–158", queue: "[P2(remaining: 7)]", reason: "P1 خلصت (running=null). نرتب الطابور في سطر 116: P3(2) أقصر من P2(7). CS=0 فـ P3 تبدأ فوراً (startTime=4, RT=1)." },
+    { t: 5, state: "t=5 | Running: P3 (rem 1→0) [Finish=6]", lines: "150–163", queue: "[P2(remaining: 7)]", reason: "P3 تكمل وتخلص عند t=6 (TT=3, WT=1)." },
+    { t: 6, state: "t=6..12 | Running: P2 (rem 7→0) [Finish=13]", lines: "114–163", queue: "[Empty]", reason: "P2 تاخد الـ CPU لحد t=13 (startTime=6, RT=5, TT=12, WT=5). Avg TT=6.33, Avg WT=2.00." }
+  ],
+  tc1_cs1: [
+    { t: 0, state: "t=0..3 | Running: P1 (Finish=4)", lines: "114–163", queue: "[P3(2), P2(7)] at t=3", reason: "عند t=0 lastProcessOnCpu=null فمفيش CS. P1 تخلص 4 ثواني وتنتهي عند t=4." },
+    { t: 4, state: "t=4 | CS (loads P3)", lines: "120–139", queue: "[P2(remaining: 7)]", reason: "الـ CPU فاضي وبنبدّل من lastProcessOnCpu=P1 إلى candidate=P3 (سطر 122 true لأن CS=1). تقضي ثانية t=4 في الـ CS و P3 تبدأ عند t=5." },
+    { t: 5, state: "t=5..6 | Running: P3 (Finish=7)", lines: "150–163", queue: "[P2(remaining: 7)]", reason: "P3 تشتغل ثانيتين (startTime=5, RT=2, TT=4, WT=2) وتخلص عند t=7." },
+    { t: 7, state: "t=7 | CS (loads P2)", lines: "120–139", queue: "[Empty]", reason: "نبدّل من P3 إلى P2 بـ CS واحدة عند t=7. P2 تبدأ عند t=8." },
+    { t: 8, state: "t=8..14 | Running: P2 (Finish=15)", lines: "150–163", queue: "[Empty]", reason: "P2 تخلص عند t=15 (RT=7, TT=14, WT=7). Avg TT=7.33, Avg WT=3.00." }
+  ],
+  tc2_cs1: [
+    { t: 0, state: "t=0..4 | Running: P1 (Finish=5)", lines: "44–64, 150–163", queue: "[P3(4), P2(6)] at t=4", reason: "P1 تبدأ عند t=0 (بلا CS). عند t=1 تصل P2(6) ولسه أكبر؛ عند t=4 تصل P3(4) بس P1 باقي لها 1 فقط فبتكمل وتخلص عند t=5." },
+    { t: 5, state: "t=5 | CS (loads P3)", lines: "116–139", queue: "[P2(remaining: 6)]", reason: "نرتب الطابور: P3(4) أقصر من P2(6). التبديل من P1 لـ P3 ياخد ثانية CS عند t=5." },
+    { t: 6, state: "t=6..9 | Running: P3 (Finish=10)", lines: "150–163", queue: "[P2(remaining: 6)]", reason: "P3 تشتغل 4 ثواني (startTime=6, RT=2, TT=6, WT=2) وتخلص عند t=10." },
+    { t: 10, state: "t=10 | CS (loads P2)", lines: "120–139", queue: "[Empty]", reason: "التبديل من P3 إلى P2 ياخد ثانية CS عند t=10." },
+    { t: 11, state: "t=11..16 | Running: P2 (Finish=17)", lines: "150–163", queue: "[Empty]", reason: "P2 تشتغل 6 ثواني (startTime=11, RT=10, TT=16, WT=10) وتخلص عند t=17. Avg TT=9.00, Avg WT=4.00." }
+  ],
+  preempt_cs1: [
+    { t: 0, state: "t=0..1 | Running: P1 (rem 8→6)", lines: "114–158", queue: "[Empty]", reason: "P1 تبدأ عند t=0 وتشتغل ثانيتين، المتبقي 6." },
+    { t: 2, state: "t=2 | PREEMPTION + CS (P1→P2)", lines: "44–87", queue: "[P1(remaining: 6)]", reason: "عند t=2 وصلت P2(3). في سطر 64: P2(3) < P1(6) -> Preemption! نرجع P1 للطابور ونصرف ثانية t=2 في الـ CS." },
+    { t: 3, state: "t=3..5 | Running: P2 (Finish=6)", lines: "150–163", queue: "[P1(remaining: 6)]", reason: "P2 تشتغل 3 ثواني وتنتهي عند t=6 (startTime=3, RT=1, TT=4, WT=1)." },
+    { t: 6, state: "t=6 | CS (loads P1 back)", lines: "120–139", queue: "[Empty]", reason: "P2 خلصت، نرجّع P1 للـ CPU عبر ثانية CS عند t=6." },
+    { t: 7, state: "t=7..12 | Running: P1 (Finish=13)", lines: "150–163", queue: "[Empty]", reason: "P1 تكمل الـ 6 ثواني المتبقية وتخلص عند t=13 (TT=13, WT=5)." }
+  ]
+};
+
+let currentFile = "SjfScheduler.java";
+let traceIndex = 0;
+
+function renderTabs() {
+  const container = document.getElementById("fileTabs");
+  container.innerHTML = "";
+  Object.keys(FILES).forEach(name => {
+    const btn = document.createElement("button");
+    btn.textContent = name;
+    btn.className = "px-2.5 py-1 rounded text-xs code-font border transition " + (
+      name === currentFile
+        ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-bold"
+        : "bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]"
+    );
+    btn.onclick = () => selectFile(name);
+    container.appendChild(btn);
+  });
+}
+
+function selectFile(name, highlightLine = null) {
+  currentFile = name;
+  renderTabs();
+  const f = FILES[name];
+  document.getElementById("fileNameHeading").textContent = name;
+  document.getElementById("fileLineCount").textContent = f.code.length + " lines";
+  document.getElementById("fileSummary").innerHTML = f.summary;
+
+  const impBox = document.getElementById("fileImportantBox");
+  impBox.innerHTML = "<div class='font-bold text-[var(--primary)] mb-1'>أهم النقاط في الملف ده:</div>" +
+    f.important.map(x => `<div>• ${x}</div>`).join("");
+
+  const fBody = document.getElementById("functionsBody");
+  fBody.innerHTML = "";
+  f.functions.forEach(fn => {
+    const tr = document.createElement("tr");
+    tr.className = "hover:bg-[var(--content)] cursor-pointer";
+    tr.onclick = () => scrollToLine(fn.line);
+
+    const tdSig = document.createElement("td");
+    tdSig.className = "p-2 code-font ltr text-[var(--primary)] font-semibold";
+    tdSig.textContent = fn.sig;
+
+    const tdDesc = document.createElement("td");
+    tdDesc.className = "p-2 text-[var(--foreground)]";
+    tdDesc.textContent = fn.desc;
+
+    const tdLine = document.createElement("td");
+    tdLine.className = "p-2 text-center ltr code-font text-[var(--muted-foreground)]";
+    tdLine.textContent = "L" + fn.line;
+
+    tr.appendChild(tdSig);
+    tr.appendChild(tdDesc);
+    tr.appendChild(tdLine);
+    fBody.appendChild(tr);
+  });
+
+  const viewer = document.getElementById("codeViewer");
+  viewer.innerHTML = "";
+  f.code.forEach((lineText, idx) => {
+    const ln = idx + 1;
+    const row = document.createElement("div");
+    row.id = "code-line-" + ln;
+    row.className = "line-row grid grid-cols-1 lg:grid-cols-12 gap-2 px-3 py-1 items-start " +
+      (highlightLine === ln ? "line-highlight" : "");
+
+    const left = document.createElement("div");
+    left.className = "lg:col-span-7 flex items-start gap-3 ltr code-font";
+
+    const numSpan = document.createElement("span");
+    numSpan.className = "w-8 shrink-0 text-right text-[var(--muted-foreground)] select-none";
+    numSpan.textContent = ln;
+
+    const codePre = document.createElement("pre");
+    codePre.className = "whitespace-pre-wrap break-all m-0 text-[var(--code-foreground)]";
+    codePre.textContent = lineText === "" ? " " : lineText;
+
+    left.appendChild(numSpan);
+    left.appendChild(codePre);
+
+    const right = document.createElement("div");
+    right.className = "lg:col-span-5 text-right text-[var(--foreground)] leading-snug";
+    if (f.notes[ln]) {
+      const badge = document.createElement("span");
+      badge.className = "inline-block px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]";
+      badge.textContent = f.notes[ln];
+      right.appendChild(badge);
+    }
+
+    row.appendChild(left);
+    row.appendChild(right);
+    viewer.appendChild(row);
+  });
+
+  if (highlightLine) {
+    scrollToLine(highlightLine);
+  }
+}
+
+function scrollToLine(ln) {
+  const el = document.getElementById("code-line-" + ln);
+  if (el) {
+    document.querySelectorAll(".line-highlight").forEach(e => e.classList.remove("line-highlight"));
+    el.classList.add("line-highlight");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function jumpPhase(ln) {
+  if (currentFile !== "SjfScheduler.java") {
+    selectFile("SjfScheduler.java", ln);
+  } else {
+    scrollToLine(ln);
+  }
+}
+
+function initTrace() {
+  traceIndex = 0;
+  renderTrace();
+}
+
+function stepTrace(delta) {
+  const list = TRACES[document.getElementById("tracePreset").value];
+  traceIndex = Math.max(0, Math.min(list.length - 1, traceIndex + delta));
+  renderTrace();
+}
+
+function renderTrace() {
+  const list = TRACES[document.getElementById("tracePreset").value];
+  const tl = document.getElementById("traceTimeline");
+  tl.innerHTML = "";
+  list.forEach((step, idx) => {
+    const b = document.createElement("button");
+    b.className = "px-2.5 py-1 rounded text-xs border code-font transition " + (
+      idx === traceIndex
+        ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-bold"
+        : "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]"
+    );
+    b.textContent = "Step " + (idx + 1) + " (t=" + step.t + ")";
+    b.onclick = () => { traceIndex = idx; renderTrace(); };
+    tl.appendChild(b);
+  });
+
+  const cur = list[traceIndex];
+  document.getElementById("traceState").textContent = cur.state;
+  document.getElementById("traceCodeLines").textContent = "SjfScheduler.java -> Lines " + cur.lines;
+  document.getElementById("traceQueue").textContent = cur.queue;
+  document.getElementById("traceReason").textContent = cur.reason;
+}
+
+function jumpCodeFromTrace() {
+  const list = TRACES[document.getElementById("tracePreset").value];
+  const firstNum = parseInt(list[traceIndex].lines, 10) || 41;
+  selectFile("SjfScheduler.java", firstNum);
+}
+
+selectFile("SjfScheduler.java");
+initTrace();
+</script>
+</body>
+</html>
+

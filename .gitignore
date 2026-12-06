@@ -1,0 +1,25 @@
+# Compiled Java bytecode
+*.class
+*.jar
+*.war
+*.ear
+
+# Packaged archives
+*.zip
+
+# IDE & editor files
+.idea/
+*.iml
+.vscode/
+*.classpath
+*.project
+.settings/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python cache
+__pycache__/
+*.pyc
